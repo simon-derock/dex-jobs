@@ -1,0 +1,416 @@
+# DEX Configuration — all tunable values live here.
+# These seed into Supabase on first run (30s TTL hot-reload).
+# Agent can override any value at runtime: "set <key> to <value>"
+# Restart not required — changes propagate within 30 seconds.
+
+# ---------------------------------------------------------------------------
+# LLM cascade routes — providers tried in order, fallback on 429/5xx/timeout
+# Format: "provider:model_id"
+# ---------------------------------------------------------------------------
+llm_routes:
+  classify:
+    - "cloudflare:llama-4-scout-17b-16e"          # MoE 17B, fast, terse JSON, 300 RPM
+    - "cloudflare:llama-3.3-70b"                  # 70B fallback (proven)
+    - "mistral:mistral-small-latest"              # last resort
+  score:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"
+    - "mistral:mistral-large-latest"
+    - "cohere:command-a-03-2025"
+  write_blurb:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"
+    - "mistral:mistral-large-latest"
+    - "cohere:command-a-03-2025"
+  cover_letter:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"
+    - "mistral:mistral-large-latest"
+    - "cohere:command-a-03-2025"
+  report:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"
+    - "mistral:mistral-large-latest"
+    - "cohere:command-a-03-2025"
+  intent_parse:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"   # 235B — best accuracy for filter extraction
+    - "mistral:mistral-small-latest"               # reliable tool-following fallback
+    - "cloudflare:qwen3-30b-a3b"                  # last resort — hallucinates tool calls
+  summarize:
+    - "cerebras:qwen-3-235b-a22b-instruct-2507"
+    - "mistral:mistral-small-latest"
+    - "cloudflare:qwen3-30b-a3b"
+  fallback:
+    - "cohere:command-a-03-2025"
+    - "mistral:mistral-small-latest"
+
+# ---------------------------------------------------------------------------
+# Cloudflare Workers AI — short name -> full @cf/provider/model path
+# ---------------------------------------------------------------------------
+cloudflare_models:
+  llama-4-scout-17b-16e: "@cf/meta/llama-4-scout-17b-16e-instruct"  # primary classify
+  llama-3.3-70b: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"          # classify fallback
+  mistral-small-3.1-24b: "@cf/mistral/mistral-small-3.1-24b-instruct" # intent_parse fallback
+  llama-3.1-8b-fast: "@cf/meta/llama-3.1-8b-instruct-fast"           # light tasks
+  qwen3-30b-a3b: "@cf/qwen/qwen3-30b-a3b-fp8"                        # kept for reference
+  llama-3.2-1b: "@cf/meta/llama-3.2-1b-instruct"
+  gemma-3-12b: "@cf/google/gemma-3-12b-it"
+
+# ---------------------------------------------------------------------------
+# Rate limits — requests per minute, per provider (free tier)
+# Preemptive throttle applied BEFORE each call to avoid 429s
+# ---------------------------------------------------------------------------
+rate_limits:
+  cerebras: 30       # 30 RPM free tier (per model)
+  mistral: 60        # 1 RPS = 60 RPM
+  cloudflare: 300    # 300 RPM for text generation
+  cohere: 20         # 20 RPM free tier
+  jina: 100          # 100 RPM free tier
+  serper: 100
+  tavily: 100
+  apify: 10
+
+# ---------------------------------------------------------------------------
+# Free tier limits — for runway estimation and low-credit alerts
+# ---------------------------------------------------------------------------
+free_limits:
+  cerebras:
+    tokens_per_day: 1000000     # 1M TPD per model
+    tokens_per_minute: 60000    # 60K TPM
+    rpm: 30
+    rpd: 14400
+  mistral:
+    tokens_per_month: 2000000   # ~2M tokens/month estimate (exact not published)
+    rps: 1
+    rpm: 60
+  cloudflare:
+    neurons_per_day: 10000      # 10K neurons/day free allocation
+    rpm: 300
+  cohere:
+    requests_per_month: 1000
+    rpm: 20
+  jina:
+    tokens_total: 10000000      # 10M lifetime tokens (one-time signup grant)
+    rpm: 100
+    tpm: 1000000
+    concurrent: 2
+  serper:
+    searches_lifetime: 2500     # one-time signup grant, not monthly — no reset
+  tavily:
+    credits_per_month: 1000
+  apify:
+    dollars_per_month: 5.0
+  ddg:
+    unlimited: true
+  qdrant:
+    storage_gb: 1
+  supabase:
+    storage_mb: 500
+    file_storage_gb: 1
+
+# ---------------------------------------------------------------------------
+# Vault — default credits assigned when adding a new key
+# ---------------------------------------------------------------------------
+vault_defaults:
+  apify: 5.0
+  serper: 2500
+  tavily: 1000
+  jina: 10000000
+  cohere: 1000
+  cerebras: 1000000
+  mistral: 2000000
+
+# ---------------------------------------------------------------------------
+# Apify actor IDs per job source
+# ---------------------------------------------------------------------------
+apify_actors:
+  linkedin:     "worldunboxer/rapid-linkedin-scraper"
+  indeed:       "misceres/indeed-scraper"
+  wellfound:    "shahidirfan/Wellfound-Jobs-Scraper"
+  naukri:       "muhammetakkurtt/naukri-job-scraper"
+  internshala:  "bareezh_codes/internshala-scrapper"
+  google_jobs:  "epctex/google-jobs-scraper"
+  glassdoor:    "silo/glassdoor-jobs-scraper"       # free but under maintenance — may fail gracefully
+  ziprecruiter: "memo23/apify-ziprecruiter-scraper"  # no free alt — disabled in active sources
+  upwork:       "neatrat/upwork-job-scraper"
+  twitter:      "powerai/twitter-jobs-search-scraper"
+
+# ---------------------------------------------------------------------------
+# Apify source input configs — drives build_apify_input() with no if/elif.
+# build_type "url": builds a search URL with query params (LinkedIn-style).
+# build_type "fields": builds a flat dict of input fields (all others).
+# ---------------------------------------------------------------------------
+apify_sources:
+  linkedin:
+    max_items: 25
+    build_type: "fields"
+    max_field: "jobs_entries"
+    field_map:
+      query: "job_title"
+      location: "location"
+    date_field: "job_post_time"
+    date_map:
+      24h: "r86400"
+      7d: "r604800"
+      30d: "r2592000"
+    remote_field: "work_schedule"
+    remote_value: "2"           # "1"=onsite, "2"=remote, "3"=hybrid
+    exp_level_field: "experience_level"
+    exp_level_map:              # experience_min threshold → level enum
+      "0": "2"                  # entry level
+      "3": "3"                  # associate
+      "5": "4"                  # mid-senior
+      "10": "5"                 # director
+    # no proxy needed for worldunboxer/rapid-linkedin-scraper
+
+  indeed:
+    max_items: 25
+    build_type: "fields"
+    field_map:
+      query: "position"
+      location: "location"
+    default_country_field: "country"
+    default_country: "IN"
+    # maxAge, jobType, salary do not exist in misceres/indeed-scraper input schema
+
+  wellfound:
+    max_items: 25
+    build_type: "fields"
+    max_field: "results_wanted"
+    field_map:
+      query: "keyword"          # location is a slug — not plain text, omitted
+    fixed_fields:
+      proxyConfiguration:
+        useApifyProxy: true
+        apifyProxyGroups:
+          - "RESIDENTIAL"
+
+  naukri:
+    max_items: 50                              # actor minimum is 50
+    build_type: "fields"
+    max_field: "maxJobs"
+    field_map:
+      query: "keyword"                         # no plain location — needs city IDs
+    exp_min_field: "experience"               # single field e.g. "5", not min/max pair
+    date_field: "freshness"
+    date_map:
+      24h: "1"
+      7d: "7"
+      30d: "30"
+    remote_field: "workMode"
+    remote_value:
+      - "remote"                              # array value
+    # cities field takes opaque Naukri city IDs — not publicly documented, omitted
+
+  internshala:
+    max_items: 30
+    build_type: "fields"
+    max_field: "max_results"
+    field_map:
+      query: "job_category"
+      location: "location"
+    remote_field: "work_from_home"
+
+  google_jobs:
+    max_items: 25
+    build_type: "fields"
+    array_query: true                        # queries field takes an array
+    field_map:
+      query: "queries"                       # no plain location — UULE encoding needed
+    country_code_field: "countryCode"
+    country_code_map:                        # location keyword → ISO-2 country code
+      india: "IN"
+      "us": "US"
+      usa: "US"
+      "united states": "US"
+      uk: "GB"
+      "united kingdom": "GB"
+      canada: "CA"
+      australia: "AU"
+      germany: "DE"
+      singapore: "SG"
+    fixed_fields:
+      proxy:
+        useApifyProxy: true
+      csvFriendlyOutput: true
+
+  glassdoor:
+    # silo/glassdoor-jobs-scraper — free but under maintenance, may fail gracefully
+    max_items: 30
+    build_type: "fields"
+    max_field: "limit"
+    field_map:
+      query: "keyword"
+      location: "location"
+    default_location_field: "location"
+    default_location: "India"
+    default_country_field: "country"
+    default_country: "India"
+
+  ziprecruiter:
+    max_items: 25
+    build_type: "url"
+    url_base: "https://www.ziprecruiter.in/jobs/search?"
+    url_params:
+      query_key: "q"
+      location_key: "l"
+      date_24h: "d=1"
+      date_7d: "d=7"
+      date_30d: "d=30"
+    output_field: "startUrls"
+    url_as_array: true                     # startUrls takes [{"url": "..."}]
+    fixed_fields:
+      proxy:
+        useApifyProxy: true
+        apifyProxyGroups:
+          - "RESIDENTIAL"
+
+  upwork:
+    max_items: 25
+    build_type: "fields"
+    max_field: "resultsPerPage"
+    field_map:
+      query: "query"                     # no plain location field
+    location_array_field: "locations"   # takes ["India"], not a string
+    date_object_field: "maxJobAge"      # {"value": N, "unit": "days"}
+    date_object_unit: "days"
+    date_object_map:
+      24h: 1
+      7d: 7
+      30d: 30
+
+  twitter:
+    max_items: 50
+    build_type: "fields"
+    max_field: "maxResults"
+    field_map:
+      query: "keyword"
+    remote_field: "jobLocationType"
+    remote_value: "remote"
+    job_type_field: "employmentType"
+    job_type_map:
+      full-time: "full_time"
+      contract: "full_time_contract"
+      part-time: "part_time"
+    seniority_field: "seniorityLevel"
+    seniority_map:                           # experience_min threshold → seniority string
+      "0": "entry_level"
+      "3": "mid_level"
+      "7": "senior"
+
+# ---------------------------------------------------------------------------
+# Jina AI settings
+# ---------------------------------------------------------------------------
+jina:
+  embed_model: "jina-embeddings-v3"
+  embed_dimensions: 1024
+  embed_batch_size: 50
+  rerank_model: "jina-reranker-v2-base-multilingual"
+  rerank_top_k: 5
+  concurrent_limit: 5             # max parallel Jina requests
+  pool_warn_threshold: 2000000    # warn at 2M remaining
+  pool_critical_threshold: 500000 # error at 500K remaining
+
+# ---------------------------------------------------------------------------
+# Qdrant settings
+# ---------------------------------------------------------------------------
+qdrant:
+  jobs_collection: "jobs"
+  resume_collection: "resume"
+  embedding_dim: 1024
+  distance: "Cosine"
+
+# ---------------------------------------------------------------------------
+# Pipeline defaults (also editable at runtime via Supabase)
+# ---------------------------------------------------------------------------
+sources:
+  active:
+    - "google_jobs"
+    - "ddg"
+    - "serper"
+    - "tavily"
+    - "google_forms"
+    - "reddit"
+    - "remoteok"
+    - "arbeitnow"
+    - "himalayas"
+    - "remotive"
+    - "weworkremotely"
+    - "hackernews"
+    - "greenhouse"
+    - "bluesky"
+    - "mastodon"
+
+schedule:
+  frequency:
+    hours: 4
+  default_query: "ai engineer remote"
+
+permission_gate:
+  threshold: 99999
+
+cover_letter:
+  style:
+    tone: "professional"
+    max_words: 300
+  resume_top_k: 3        # resume chunks to retrieve when generating cover letters
+
+show_job:
+  description_chars: 800
+
+scoring:
+  batch_size: 10         # jobs per LLM scoring call (concurrent batches — 10 is sweet spot)
+  threshold:
+    min_score: 70
+  weights:
+    skills: 40
+    location: 30
+    salary: 20
+    recency: 10
+
+blurb:
+  batch_size: 8          # jobs per blurb generation call
+
+pipeline:
+  format_top_n: 25              # top N job cards to include in response
+  score_top_n: 200              # top N jobs to score against resume (rest get score=0)
+  description_embed_chars: 3000  # chars of description stored in Qdrant payload (raised from 1000)
+  description_save_chars: 5000   # chars of description saved to Supabase
+
+resume:
+  chunk_size: 500        # chars per resume chunk
+  chunk_overlap: 100     # overlap between consecutive chunks
+
+memory:
+  history_window: 6          # recent messages included in every LLM context
+  history_max_chars: 2000    # max chars per message saved to chat_history
+  semantic_top_k: 5          # top-K facts retrieved from Qdrant per query
+  consciousness_rewrite_every: 10  # exchanges before rewriting consciousness doc
+
+vault:
+  cache_ttl: 60          # seconds before re-scoring and re-fetching vault keys
+  cooldown_minutes: 5    # how long to cool down a key after 429
+
+http:
+  serper_timeout: 15.0      # seconds for Serper HTTP calls
+  tavily_timeout: 20.0      # seconds for Tavily HTTP calls
+  jina_timeout: 30.0        # seconds for Jina API calls
+  cerebras_timeout: 30.0    # seconds for Cerebras API calls
+  cloudflare_timeout: 30.0  # seconds for Cloudflare AI calls
+  cohere_timeout: 45.0      # seconds for Cohere API calls
+  mistral_timeout: 60.0     # seconds for Mistral API calls
+
+health:
+  credits_lines: 8       # lines of credits report shown in /status
+
+optimizer:
+  job_limit: 200         # recent jobs to include in self-review
+  usage_days: 7          # days of usage data to analyze
+
+report:
+  daily:
+    top_n: 10
+    include_stats: true
+  weekly:
+    top_n: 20
+    include_salary_trends: true
+    include_source_breakdown: true
+  monthly:
+    top_n: 30
+    include_market_trends: true

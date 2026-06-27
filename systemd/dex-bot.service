@@ -1,0 +1,16 @@
+[Unit]
+Description=DEX Job Hunt Bot
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/dex-bot
+ExecStart=/usr/bin/python3 -m dex.bot.main
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/home/ubuntu/dex-bot/.env
+
+[Install]
+WantedBy=multi-user.target
