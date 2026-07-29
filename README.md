@@ -1,8 +1,41 @@
 # DEX: Intelligent & Autonomous Job Discovery Engine
 
-DEX is an advanced, self-improving autonomous job discovery agent designed to find, score, and curate job opportunities using public APIs, RSS feeds, and search engines. It utilizes a custom ReAct (Reasoning and Acting) agent loop and features multi-tier memory, semantic vector search, and a provider-level LLM fallback system.
+> A Telegram-first autonomous agent that turns natural-language job requests into ranked, resume-aware opportunities.
 
-DEX is built entirely from scratch to avoid library overhead and abstraction tax, operating without LangGraph, LangChain, or CrewAI.
+<p align="center">
+  <img src="dex.png" alt="DEX finding and ranking remote AI engineer jobs in Telegram" width="702">
+</p>
+
+DEX searches public APIs, RSS feeds, job boards, and search engines; removes duplicates; filters listings for relevance; ranks them against your resume; and delivers the results in Telegram. It uses a custom ReAct (Reasoning and Acting) loop, multi-tier memory, semantic vector search, and provider-level LLM fallback.
+
+## ✨ What DEX Does
+
+- Searches 15 public job sources in parallel.
+- Normalizes and deduplicates listings before storing them.
+- Filters opportunities for semantic relevance to the request.
+- Matches roles against resume context with vector search.
+- Streams live pipeline progress and ranked job cards to Telegram.
+- Generates reports, spreadsheets, cover letters, outreach drafts, and interview practice.
+- Fails over between LLM providers when a route is unavailable.
+
+### Example Workflow
+
+Send DEX a natural-language request:
+
+```text
+@dex_ai_bot find 50 ai engineer remote jobs sort by salary
+```
+
+In the sample run shown above, DEX:
+
+```text
+Scraped 1,719 raw listings
+Deduplicated them to 565 unique jobs
+Selected 174 relevant opportunities
+Generated summaries for the top 50 results
+```
+
+DEX is built from scratch without LangGraph, LangChain, or CrewAI, keeping the orchestration loop explicit and lightweight.
 
 ---
 
@@ -207,7 +240,7 @@ dex/
 
 ### Installation
 ```bash
-git clone <repository_url> && cd dex-bot
+git clone https://github.com/simon-derock/dex-jobs.git && cd dex-jobs
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
